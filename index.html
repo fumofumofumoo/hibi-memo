@@ -191,6 +191,24 @@ textarea{flex:1;border:0;resize:none;background:transparent;font-size:15px;line-
 .nt-r{display:flex;align-items:center;gap:10px;padding-right:14px}
 .nt-r+.nt-r{border-top:1px dashed var(--ink)}
 .nt ul{flex:1;min-width:0;margin:0;padding:12px 14px 12px 30px;font-size:14px;font-weight:500;line-height:1.8;word-break:break-word}
+.rvq{font-size:14px;margin-top:20px}
+.gl{display:flex;flex-direction:column;gap:8px}
+.gc{padding:14px 16px;margin-top:10px;font-size:15px;line-height:1.6;word-break:break-word}
+.sk{font-size:11px;font-weight:700}
+.sv{font-size:24px}
+.fl{display:flex;flex-wrap:wrap;gap:4px 14px;padding:10px 14px;margin-top:8px;font-size:20px}
+.fl b{font-size:13px;margin-left:3px}
+.fd{background:var(--white);border:2px solid var(--ink);border-radius:16px;margin-top:8px;font-size:13px;line-height:1.7}
+.fd summary{padding:11px 14px;font-weight:700;cursor:pointer}
+.fd summary span{float:right;font-size:12px}
+.fd ul{margin:0;padding:0 14px 12px 30px;word-break:break-word;white-space:pre-wrap}
+.gh{display:block;width:100%;text-align:left;padding:12px 16px}
+.gh-t{display:flex;justify-content:space-between;font-size:12px}
+.gh-t span{text-decoration:underline;font-weight:700}
+.gh ol{margin:6px 0 0;padding-left:20px;font-size:14px;font-weight:500;line-height:1.7;word-break:break-word}
+.rl{padding:12px 14px;border-top:1px solid #F0E6C8;font-size:13px;line-height:1.7;word-break:break-word}
+.rl p{margin:2px 0 0;white-space:pre-wrap;font-size:14px}
+.gq{height:auto;min-height:36px;padding:7px 14px;text-align:left}
 .cd{position:relative}
 .cd-f{position:absolute;top:-5px;right:1px;font-size:14px;line-height:1}
 </style>
@@ -218,6 +236,7 @@ textarea{flex:1;border:0;resize:none;background:transparent;font-size:15px;line-
     </div>
     <div class="card week" id="week"></div>
     <div class="cnt" id="counts"></div>
+    <div id="goalHome" style="display:flex;flex-direction:column;gap:10px"></div>
     <div class="sec"><div class="hd" id="dayTitle"></div><button class="link" data-go="calendar">月で見る</button></div>
     <div id="dayList" style="display:flex;flex-direction:column;gap:6px"></div>
     <button class="add" id="addBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#141416" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>今日の気づき</span></button>
@@ -280,12 +299,15 @@ textarea{flex:1;border:0;resize:none;background:transparent;font-size:15px;line-
 <!-- できたこと3つ（通知から ?good で開く） -->
 <section class="good" id="good" role="dialog" aria-modal="true" aria-label="今日できたこと3つ"><div class="good-in" id="goodIn"></div></section>
 
+<!-- 振り返り・目標（通知から ?review で開く） -->
+<section class="good" id="review" role="dialog" aria-modal="true" aria-label="振り返りと目標"><div class="good-in" id="reviewIn"></div></section>
+
 <div class="toast" id="toast" role="status"></div>
 
 <script>
 'use strict';
 /* ============ 設定 ============ */
-var CFG_KEY = 'hibimemo.cfg', DRAFT_KEY = 'hibimemo.draft', GOOD_KEY = 'hibimemo.good', GOODQ_KEY = 'hibimemo.goodq';
+var CFG_KEY = 'hibimemo.cfg', DRAFT_KEY = 'hibimemo.draft', GOOD_KEY = 'hibimemo.good', GOODQ_KEY = 'hibimemo.goodq', REVIEW_KEY = 'hibimemo.review', GOALS_KEY = 'hibimemo.goals';
 var CATS = {
   diary: { label: '日記',   color: 'var(--sky)'   },
   shop:  { label: '買い物', color: 'var(--lime)'  },
@@ -311,7 +333,7 @@ function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 var cfg = loadJSON(CFG_KEY, null);
 var S = {
   today: null, todayStr: '', selDate: '', calMonth: '',
-  months: {}, shop: [], view: 'home', listTab: 'shop', diaryTag: 'all', diaryOld: false, showDone: false,
+  months: {}, shop: [], goals: loadJSON(GOALS_KEY, []), reviews: null, view: 'home', listTab: 'shop', diaryTag: 'all', diaryOld: false, showDone: false,
   sheetCat: 'diary', prompt: 'cute', mood: null, imageUrl: '', where: 'その他', busy: false
 };
 var draft = loadJSON(DRAFT_KEY, {});
@@ -418,6 +440,8 @@ function renderHome() {
   $('counts').innerHTML =
     cntCell('diary', nDiary, '') + cntCell('shop', nShop, ' 残') + cntCell('think', nThink, '') + cntCell('sched', nSched, ' 予定');
 
+  renderGoalHome();
+
   // 選択日の記録
   $('dayTitle').textContent = (sel.getMonth() + 1) + '/' + sel.getDate() + ' ' + DOW[sel.getDay()] + ' のこと';
   var md2 = S.months[monthOf(S.selDate)];
@@ -499,7 +523,7 @@ function renderList() {
   var diaries = m ? m.logs.filter(function (l) { return l.category === 'diary'; }).slice().reverse() : [];
   var scheds = m ? m.schedules.filter(function (s) { return schedEnd(s) >= S.todayStr; }).sort(function (a, b) { return (a.date + a.startTime) < (b.date + b.startTime) ? -1 : 1; }) : [];
   var nShop = S.shop.filter(function (x) { return !x.done; }).length;
-  var tabs = [['shop', '買い物 ' + nShop], ['diary', '日記 ' + diaries.length], ['think', '検討 ' + thinks.length], ['sched', '予定 ' + scheds.length], ['good', 'できたこと']];
+  var tabs = [['shop', '買い物 ' + nShop], ['diary', '日記 ' + diaries.length], ['think', '検討 ' + thinks.length], ['sched', '予定 ' + scheds.length], ['good', 'できたこと'], ['review', '振り返り']];
   $('listTabs').innerHTML = tabs.map(function (t) { return '<button class="pill' + (S.listTab === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('');
 
   var html = '';
@@ -530,6 +554,8 @@ function renderList() {
     html += thinks.length ? thinks.map(function (l) { return entHtml({ cat: 'think', time: l.date.slice(5).replace('-', '/') + ' ' + l.time, body: l.body, url: l.url, img: l.imageUrl }); }).join('') : '<div class="empty">今月の検討はまだありません</div>';
   } else if (S.listTab === 'good') {
     html += goodNote();
+  } else if (S.listTab === 'review') {
+    html += reviewList();
   } else {
     html += scheds.length ? scheds.map(function (s) { return entHtml({ cat: 'sched', id: s.id, time: s.date.slice(5).replace('-', '/') + ' ' + (s.allDay ? '終日' : s.startTime), body: s.title + schedSpan(s) + (s.memo ? '\n' + s.memo : '') }); }).join('') : '<div class="empty">今月これからの予定はありません</div>';
   }
@@ -562,14 +588,14 @@ function goodItems(body) {
   return a;
 }
 // 'g-' を付けて、シートで数値と見なされないようにする
-function newGood(date) { return { id: 'g-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), date: date, items: ['', '', ''], feeling: '', step: 'write' }; }
+function newGood(date) { return { id: 'g-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), date: date, items: ['', '', ''], feeling: '', goals: [], step: 'write' }; }
 // その日の記録（保存済み＋送信待ち）
 function goodOn(date) {
   var m = S.months[monthOf(date)], q = loadJSON(GOODQ_KEY, {});
-  var list = m ? m.logs.filter(function (l) { return l.category === 'good' && l.date === date; }).map(function (l) { return { id: l.id, body: l.body, feeling: l.feeling }; }) : [];
+  var list = m ? m.logs.filter(function (l) { return l.category === 'good' && l.date === date; }).map(function (l) { return { id: l.id, body: l.body, feeling: l.feeling, goals: l.goals }; }) : [];
   Object.keys(q).forEach(function (id) {
     if (q[id].date !== date) return;
-    var rec = { id: id, body: q[id].body, feeling: q[id].feeling }, at = list.map(function (x) { return x.id; }).indexOf(id);
+    var rec = { id: id, body: q[id].body, feeling: q[id].feeling, goals: q[id].goals }, at = list.map(function (x) { return x.id; }).indexOf(id);
     if (at < 0) list.push(rec); else list[at] = rec;
   });
   return list;
@@ -585,9 +611,9 @@ function openGood() {
 }
 function startGood() { good = newGood(goodDate()); saveJSON(GOOD_KEY, good); renderGood(); $('good').scrollTop = 0; }
 function editGood(id) {
-  if (good.step === 'write' && !good.edit && good.items.join('').trim()) return toast('先に「書けた！」を押してね');
+  if (good.step === 'write' && !good.edit && good.items.join('').trim()) return toast('先に「書けた！」を押してください');
   var r = goodOn(good.date).filter(function (x) { return x.id === id; })[0]; if (!r) return;
-  good = { id: id, date: good.date, items: goodItems(r.body), feeling: r.feeling || '', step: 'write', edit: true };
+  good = { id: id, date: good.date, items: goodItems(r.body), feeling: r.feeling || '', goals: (r.goals || []).slice(), step: 'write', edit: true };
   renderGood(); $('good').scrollTop = 0;
 }
 // 入力中のキーボードを閉じないよう、この部分だけ描き直す
@@ -607,9 +633,9 @@ function closeGood() {
 function renderGood() {
   var html = '<div><button class="tbtn" id="goodClose">閉じる</button></div>';
   if (good.step === 'write') {
-    html += '<div class="good-h hd">' + (good.edit ? '書いたことを直す' : '今日できたこと3つ') + '</div><p class="good-p">' + mdLabel(good.date) + ' ' + DOW[parseYmd(good.date).getDay()] + '　いいことだけ書こう。小さなことでも、昨日と同じでもOK。3つ書けない日があっても大丈夫。もっとある日は、いくつでも。</p>';
+    html += '<div class="good-h hd">' + (good.edit ? '書いたことを直す' : '今日できたこと3つ') + '</div><p class="good-p">' + mdLabel(good.date) + ' ' + DOW[parseYmd(good.date).getDay()] + '　いいことだけを書きます。小さなことや、昨日と同じ内容でもかまいません。1つだけでも、3つより多くても記録できます。</p>';
     html += '<div class="g3">' + good.items.map(function (v, i) { return '<label><span class="hd">' + (i + 1) + '</span><input data-good="' + i + '" value="' + esc(v) + '" maxlength="200" autocomplete="off" enterkeyhint="' + (i < good.items.length - 1 ? 'next' : 'done') + '" aria-label="できたこと ' + (i + 1) + '" placeholder="' + (['朝ちゃんと起きられた', 'おいしいごはんを食べた', '人にやさしくできた'][i] || 'ほかにもできたこと') + '"></label>'; }).join('') + '</div>';
-    html += '<button class="add" id="goodMore" style="margin-top:12px;justify-content:center;font-weight:700;color:var(--ink)">＋ もっと書く</button>';
+    html += '<button class="add" id="goodMore" style="margin-top:12px;justify-content:center;font-weight:700;color:var(--ink)">＋ もっと書く</button><div id="goodGoals"></div>';
     html += '<div class="act" style="margin-top:16px">' + (good.edit ? '<button class="ib" id="goodCancel" style="width:auto;padding:0 16px;font-size:13px;font-weight:700">やめる</button>' : '') + '<button class="go" id="goodSave">書けた！</button></div><div id="goodPrev"></div>';
   } else {
     html += '<div class="praise"><div class="hd">今日もえらい！<br>よくやった！</div><p>明日もステキな1日に<br>なりますように✨</p></div>';
@@ -618,7 +644,7 @@ function renderGood() {
     html += '<div class="act"><button class="ib" id="goodEdit" style="width:auto;padding:0 16px;font-size:13px;font-weight:700">直す</button><button class="ib" id="goodAgain" style="width:auto;padding:0 16px;font-size:13px;font-weight:700">追加で書く</button><button class="go" id="goodDone">おわる</button></div>';
   }
   $('goodIn').innerHTML = html;
-  if (good.step === 'praise') goodStatus(); else renderPrev();
+  if (good.step === 'praise') goodStatus(); else { renderPrev(); renderGoodGoals(); }
 }
 function goodStatus(err) {
   var el = $('goodStatus'); if (!el) return;
@@ -627,7 +653,7 @@ function goodStatus(err) {
 }
 function saveGood() {
   var items = good.items.map(function (x) { return x.trim(); }).filter(Boolean);
-  if (!items.length) return toast('1つだけでも書いてみよう');
+  if (!items.length) return toast('1つ以上書いてください');
   good.items = goodItems(items.join('\n')); good.step = 'praise';
   saveJSON(GOOD_KEY, good);
   queueGood(); renderGood(); $('good').scrollTop = 0;
@@ -641,7 +667,7 @@ function addGood() {
 // 送信待ちを端末に残し、通信に失敗しても次に開いたときに送り直す
 function queueGood() {
   var q = loadJSON(GOODQ_KEY, {});
-  q[good.id] = { date: good.date, body: good.items.filter(Boolean).map(function (x) { return '・' + x; }).join('\n'), feeling: good.feeling };
+  q[good.id] = { date: good.date, body: good.items.filter(Boolean).map(function (x) { return '・' + x; }).join('\n'), feeling: good.feeling, goals: good.goals || [] };
   saveJSON(GOODQ_KEY, q);
   flushGood();
 }
@@ -652,7 +678,7 @@ function flushGood() {
   // 以前の版の送信待ちは日付がキーで、id を持たない
   var sent = q[id], date = sent.date || id;
   flushGood.busy = true; goodStatus();
-  api('submitGood', { id: sent.date ? id : '', date: date, body: sent.body, feeling: sent.feeling }).then(function () {
+  api('submitGood', { id: sent.date ? id : '', date: date, body: sent.body, feeling: sent.feeling, goals: sent.goals || [] }).then(function () {
     flushGood.busy = false;
     var now = loadJSON(GOODQ_KEY, {});
     if (JSON.stringify(now[id]) === JSON.stringify(sent)) { delete now[id]; saveJSON(GOODQ_KEY, now); }
@@ -675,6 +701,182 @@ function goodNote() {
     return '<div class="nt-d"><div class="nt-l"><span class="hd">' + +l.date.slice(8) + '</span><span>' + DOW[parseYmd(l.date).getDay()] + '</span>' + (one && l.feeling ? '<span class="nt-e">' + esc(l.feeling) + '</span>' : '') + '</div><div>' +
       d.map(function (r) { return '<div class="nt-r">' + goodUl(r.body) + (!one && r.feeling ? '<span class="nt-e">' + esc(r.feeling) + '</span>' : '') + '</div>'; }).join('') + '</div></div>';
   }).join('') + '</div>';
+}
+
+/* ============ 振り返り・目標（通知から ?review で開く） ============ */
+var QUESTIONS = [['moved', '心が動いたことは？'], ['done', 'できたこと、続いたことは？'], ['hard', '大変だと感じたことは？'], ['drain', '時間や気力を使いすぎたと感じることは？']];
+var RATES = ['達成できた', 'だいたいできた', '少し進んだ', '進まなかった'], NEXTS = ['続ける', '変える', '手放す'];
+var rv = null; // 入力中の内容 { key:'2027-01'か'2027-Q1', a:回答, wish:[3], goals:振り返る目標, plan:決める目標 }
+function isQ(key) { return key.indexOf('Q') > 0; }
+function quarterOf(m) { return m.slice(0, 5) + 'Q' + Math.ceil(+m.slice(5, 7) / 3); }
+function qMonths(q) { var s = q.slice(0, 5) + pad(+q.slice(6) * 3 - 2); return [s, addMonth(s, 1), addMonth(s, 2)]; }
+function addQuarter(q, n) { return quarterOf(addMonth(qMonths(q)[0], n * 3)); }
+function isQEnd(m) { return +m.slice(5, 7) % 3 === 0; }
+function yearLabel(key) { return key.slice(0, 4) === ymd(new Date()).slice(0, 4) ? '' : key.slice(0, 4) + '年 '; }
+function qLabel(q) { var m = qMonths(q); return yearLabel(q) + +m[0].slice(5) + '〜' + +m[2].slice(5) + '月'; }
+function mLabel(m) { return yearLabel(m) + +m.slice(5) + '月'; }
+function goalsIn(q) { return S.goals.filter(function (g) { return g.quarter === q; }); }
+function reviewFor(m) { return (S.reviews || []).filter(function (r) { return r.month === m; })[0]; }
+// 10日までは前の月を振り返る
+function reviewMonth() { var d = new Date(), m = monthOf(ymd(d)); return d.getDate() <= 10 ? addMonth(m, -1) : m; }
+// 今の期間に目標がなく、期間の最後の月なら、次の3か月を対象にする
+function focusQuarter() { var m = monthOf(ymd(new Date())), q = quarterOf(m); return !goalsIn(q).length && isQEnd(m) ? addQuarter(q, 1) : q; }
+function newGoal(q, i) { return { id: 'q-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), quarter: q, order: i + 1, title: '', firstStep: '', rating: '', reason: '', next: '' }; }
+function planFor(q) { var a = goalsIn(q).map(function (g) { return Object.assign({}, g); }); while (a.length < 3) a.push(newGoal(q, a.length)); return a; }
+function setReviewData(d) { S.goals = d.goals || []; S.reviews = d.reviews || []; saveJSON(GOALS_KEY, S.goals); }
+
+function openReview(key) {
+  $('review').classList.add('on'); $('review').scrollTop = 0;
+  rv = { key: key };
+  if (!S.reviews) { $('reviewIn').innerHTML = '<div><button class="tbtn" id="rvClose">閉じる</button></div><div class="empty">読み込み中…</div>'; return; }
+  var d = loadJSON(REVIEW_KEY, {})[key];
+  if (d) rv = d;
+  else if (isQ(key)) rv = { key: key, plan: planFor(key) };
+  else {
+    var r = reviewFor(key) || {}, w = String(r.next || '').split('\n');
+    rv = { key: key, a: { thoughts: r.thoughts || '' }, wish: [w[0] || '', w[1] || '', w[2] || ''] };
+    QUESTIONS.forEach(function (q) { rv.a[q[0]] = r[q[0]] || ''; });
+    if (isQEnd(key)) { rv.goals = goalsIn(quarterOf(key)).map(function (g) { return Object.assign({}, g); }); rv.plan = planFor(addQuarter(quarterOf(key), 1)); }
+  }
+  renderReview();
+}
+function closeReview() {
+  $('review').classList.remove('on'); rv = null;
+  history.replaceState(null, '', location.pathname); renderAll();
+}
+function keepReview() { var d = loadJSON(REVIEW_KEY, {}); d[rv.key] = rv; saveJSON(REVIEW_KEY, d); }
+function rvArea(path, val, label, h) { return '<div class="box"><textarea data-rv="' + path + '" aria-label="' + esc(label) + '" style="min-height:' + (h || 84) + 'px">' + esc(val) + '</textarea></div>'; }
+function rvInput(path, val, label, ph) { return '<input class="fld" data-rv="' + path + '" value="' + esc(val) + '" maxlength="200" autocomplete="off" aria-label="' + esc(label) + '" placeholder="' + esc(ph || '') + '">'; }
+function rvHead(s) { return '<div class="hd" style="font-size:18px;margin:28px 2px 0">' + s + '</div>'; }
+function planHtml() {
+  return rv.plan.map(function (g, i) {
+    return '<span class="lbl">目標 ' + (i + 1) + '</span><div class="gl">' + rvInput('plan.' + i + '.title', g.title, '目標 ' + (i + 1), '例：チェンマイ旅行の日程を決める') + rvInput('plan.' + i + '.firstStep', g.firstStep, '目標 ' + (i + 1) + ' の最初の一歩', '最初の一歩（例：休みの候補日を出す）') + '</div>';
+  }).join('') + '<p class="good-p" style="margin-top:8px">1つだけでもかまいません。消したい目標は、空にして保存してください。</p>';
+}
+function renderReview() {
+  var q = isQ(rv.key), html = '<div><button class="tbtn" id="rvClose">閉じる</button></div>';
+  html += '<div class="nt-m"><button class="rb" data-rvmove="-1" aria-label="前へ">‹</button><div class="hd" style="font-size:22px;text-align:center">' + (q ? qLabel(rv.key) + 'の目標' : mLabel(rv.key) + 'の振り返り') + '</div><button class="rb" data-rvmove="1" aria-label="次へ">›</button></div>';
+  if (q) html += planHtml();
+  else {
+    html += '<div id="rvMat"><div class="empty">読み込み中…</div></div>';
+    html += QUESTIONS.map(function (x, i) { return '<span class="lbl rvq">' + (i + 1) + '. ' + x[1] + '</span>' + rvArea('a.' + x[0], rv.a[x[0]], x[1]); }).join('');
+    html += '<span class="lbl rvq">5. 来月やりたいことは？（1〜3つ）</span><div class="gl">' + rv.wish.map(function (w, i) { return rvInput('wish.' + i, w, '来月やりたいこと ' + (i + 1), ''); }).join('') + '</div>';
+    if (rv.plan) html += '<div id="rvGoals"></div>' + rvHead('今思っていること') + '<div style="height:8px"></div>' + rvArea('a.thoughts', rv.a.thoughts, '今思っていること', 120) + rvHead(qLabel(rv.plan[0].quarter) + 'の目標') + '<div id="rvPlan"></div>';
+  }
+  html += '<div class="gst" id="rvStatus" role="status">書きかけはこの端末に自動で残ります</div><div class="act" style="margin-top:4px"><button class="go" id="rvSave">保存する</button></div>';
+  $('reviewIn').innerHTML = html;
+  if (q) return;
+  if (rv.plan) { renderRvGoals(); $('rvPlan').innerHTML = planHtml(); }
+  var key = rv.key;
+  getMonth(key).then(function (m) { if (rv && rv.key === key) $('rvMat').innerHTML = materialHtml(m); }, function () { if (rv && rv.key === key) $('rvMat').innerHTML = '<div class="empty">この月の記録を読み込めませんでした。振り返りは書けます。</div>'; });
+}
+function fold(title, n, body) { return n ? '<details class="fd"><summary>' + title + '<span>' + n + '件</span></summary>' + body + '</details>' : ''; }
+function dayUl(list) { return '<ul>' + list.map(function (x) { return '<li><b>' + mdLabel(x[0]) + '</b> ' + esc(x[1]) + '</li>'; }).join('') + '</ul>'; }
+function goodRows(logs) { var out = []; logs.forEach(function (l) { goodItems(l.body).filter(Boolean).forEach(function (x) { out.push([l.date, x]); }); }); return out; }
+// 振り返りの材料（その月の記録）
+function materialHtml(m) {
+  var by = function (c) { return m.logs.filter(function (l) { return l.category === c; }); };
+  var pairs = function (a) { return a.map(function (l) { return [l.date, l.body]; }); };
+  var goods = goodRows(by('good')), moods = m.logs.filter(function (l) { return l.mood; }), feel = {};
+  by('good').forEach(function (l) { if (l.feeling) feel[l.feeling] = (feel[l.feeling] || 0) + 1; });
+  var scheds = m.schedules.slice().sort(function (a, b) { return a.date + a.startTime < b.date + b.startTime ? -1 : 1; }).map(function (s) { return [s.date, s.title + schedSpan(s)]; });
+  var prev = reviewFor(addMonth(rv.key, -1)), wish = prev ? prev.next.split('\n').filter(Boolean) : [];
+  var avg = moods.length ? (moods.reduce(function (n, l) { return n + l.mood; }, 0) / moods.length).toFixed(1) : '-';
+  var html = '<div class="stats" style="margin-top:12px"><div style="background:var(--gold)"><div class="sk">できたこと</div><div class="hd sv">' + goods.length + '</div></div><div style="background:var(--lime)"><div class="sk">記録した日</div><div class="hd sv">' + Object.keys(recordDays(m)).length + '</div></div><div style="background:var(--sky)"><div class="sk">平均の気分</div><div class="hd sv">' + avg + '</div></div></div>';
+  if (Object.keys(feel).length) html += '<div class="card fl">' + FEELINGS.filter(function (f) { return feel[f[0]]; }).map(function (f) { return '<span>' + f[0] + '<b>' + feel[f[0]] + '</b></span>'; }).join('') + '</div>';
+  html += fold('先月決めた「やりたいこと」', wish.length, '<ul>' + wish.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>');
+  html += fold('できたこと', goods.length, dayUl(goods)) + fold('予定', scheds.length, dayUl(scheds)) + fold('日記', by('diary').length, dayUl(pairs(by('diary')))) + fold('検討中のこと', by('think').length, dayUl(pairs(by('think'))));
+  return html;
+}
+function chips(name, list, i, cur) { return '<div class="qs">' + list.map(function (x) { return '<button class="q' + (cur === x ? ' on' : '') + '" data-' + name + '="' + i + '" data-v="' + x + '" aria-pressed="' + (cur === x) + '">' + x + '</button>'; }).join('') + '</div>'; }
+function renderRvGoals() {
+  if (!rv.goals.length) { $('rvGoals').innerHTML = ''; return; }
+  $('rvGoals').innerHTML = rvHead(qLabel(rv.goals[0].quarter) + 'の目標の振り返り') + rv.goals.map(function (g, i) {
+    return '<div class="card gc"><b>' + esc(g.title) + '</b><div id="rvLink' + i + '"></div><span class="lbl">どのくらい進みましたか？</span>' + chips('rate', RATES, i, g.rating) +
+      '<span class="lbl">理由・気づいたこと</span><textarea class="fld" data-rv="goals.' + i + '.reason" aria-label="理由・気づいたこと" style="min-height:72px">' + esc(g.reason) + '</textarea>' +
+      (g.rating && g.rating !== RATES[0] ? '<span class="lbl">次の3か月はどうしますか？</span>' + chips('gnext', NEXTS, i, g.next) : '') + '</div>';
+  }).join('');
+  var key = rv.key;
+  Promise.all(qMonths(quarterOf(key)).map(function (m) { return getMonth(m); })).then(function (ms) {
+    if (!rv || rv.key !== key) return;
+    var logs = [].concat.apply([], ms.map(function (m) { return m.logs; }));
+    rv.goals.forEach(function (g, i) {
+      var rows = goodRows(logs.filter(function (l) { return l.category === 'good' && (l.goals || []).indexOf(g.id) >= 0; }));
+      if ($('rvLink' + i)) $('rvLink' + i).innerHTML = fold('この目標につながる「できたこと」', rows.length, dayUl(rows));
+    });
+  }, function () {});
+}
+function setRate(i, v) {
+  var g = rv.goals[i]; g.rating = g.rating === v ? '' : v;
+  if (!g.rating || g.rating === RATES[0]) g.next = '';
+  keepReview(); renderRvGoals();
+}
+function setNext(i, v) {
+  var g = rv.goals[i]; g.next = g.next === v ? '' : v;
+  // 「続ける」を選んだ目標は、次の3か月の空いている欄に写す
+  if (g.next === '続ける' && !rv.plan.some(function (p) { return p.title.trim() === g.title; })) {
+    var p = rv.plan.filter(function (x) { return !x.title.trim(); })[0];
+    if (p) { p.title = g.title; $('rvPlan').innerHTML = planHtml(); toast('次の3か月の目標に入れました'); }
+  }
+  keepReview(); renderRvGoals();
+}
+function saveReview() {
+  var sent = JSON.stringify(rv), key = rv.key, p = { goals: (rv.goals || []).concat(rv.plan || []) };
+  if (!isQ(key)) {
+    p.month = key; p.answers = Object.assign({}, rv.a, { next: rv.wish.map(function (x) { return x.trim(); }).filter(Boolean).join('\n') });
+    if (!Object.keys(p.answers).some(function (k) { return p.answers[k].trim(); }) && !p.goals.some(function (g) { return g.title.trim(); })) return toast('1つ以上書いてください');
+  }
+  keepReview();
+  $('rvSave').disabled = true; $('rvStatus').textContent = '保存中…';
+  api('saveReview', p).then(function (d) {
+    setReviewData(d);
+    var ds = loadJSON(REVIEW_KEY, {}), same = JSON.stringify(ds[key]) === sent;
+    if (same) { delete ds[key]; saveJSON(REVIEW_KEY, ds); }
+    toast('保存しました');
+    if (rv && rv.key === key) { if (same) closeReview(); else { $('rvSave').disabled = false; $('rvStatus').textContent = '保存中に書き足した分は、もう一度保存してください'; } }
+    else renderAll();
+  }, function (e) {
+    console.error(e);
+    if (rv && rv.key === key) { $('rvSave').disabled = false; $('rvStatus').textContent = '保存できませんでした。内容はこの端末に残っています。もう一度「保存する」を押してください。'; }
+  });
+}
+// ホームに出す目標と、振り返りの入口
+function renderGoalHome() {
+  var q = focusQuarter(), gs = goalsIn(q), m = reviewMonth(), day = new Date().getDate(), drafted = loadJSON(REVIEW_KEY, {})[m];
+  $('goalHome').innerHTML = !S.reviews ? '' :
+    (gs.length ? '<button class="card gh" data-review="' + q + '"><div class="gh-t"><b>' + qLabel(q) + 'の目標</b><span>編集</span></div><ol>' + gs.map(function (g) { return '<li>' + esc(g.title) + '</li>'; }).join('') + '</ol></button>'
+      : '<button class="add" data-review="' + q + '">' + qLabel(q) + 'の目標を決める</button>') +
+    (drafted || ((day >= 25 || day <= 10) && !reviewFor(m)) ? '<button class="add" data-review="' + m + '" style="background:var(--sky);border-style:solid;color:var(--ink);font-weight:700">' + mLabel(m) + 'の振り返り' + (drafted ? 'の続き' : '') + 'を書く</button>' : '');
+}
+// リストの「振り返り」タブ
+function reviewList() {
+  if (!S.reviews) return '<div class="empty">読み込み中…</div>';
+  var qs = {}, m = reviewMonth(), html = '<div class="pills"><button class="pill" data-review="' + m + '">' + mLabel(m) + 'の振り返り</button><button class="pill" data-review="' + focusQuarter() + '">' + qLabel(focusQuarter()) + 'の目標</button></div>';
+  S.goals.forEach(function (g) { qs[g.quarter] = 1; });
+  S.reviews.forEach(function (r) { qs[quarterOf(r.month)] = 1; });
+  var keys = Object.keys(qs).sort().reverse();
+  if (!keys.length) return html + '<div class="empty">振り返りと目標はまだありません</div>';
+  return html + keys.map(function (q) {
+    var gs = goalsIn(q), out = '';
+    if (gs.length) out += '<div class="card grp"><div class="grp-h" style="background:var(--gold)"><span>' + qLabel(q) + 'の目標</span><button class="link" data-review="' + q + '">直す</button></div>' + gs.map(function (g) {
+      return '<div class="rl"><b>' + esc(g.title) + '</b>' + (g.firstStep ? '<p>最初の一歩：' + esc(g.firstStep) + '</p>' : '') + (g.rating ? '<p>' + g.rating + (g.next ? ' → ' + g.next : '') + '</p>' : '') + (g.reason ? '<p>' + esc(g.reason) + '</p>' : '') + '</div>';
+    }).join('') + '</div>';
+    return out + S.reviews.filter(function (r) { return quarterOf(r.month) === q; }).sort(function (a, b) { return a.month < b.month ? 1 : -1; }).map(function (r) {
+      return '<div class="card grp"><div class="grp-h" style="background:var(--sky)"><span>' + mLabel(r.month) + 'の振り返り</span><button class="link" data-review="' + r.month + '">直す</button></div>' +
+        QUESTIONS.concat([['next', '来月やりたいことは？'], ['thoughts', '今思っていること']]).filter(function (x) { return r[x[0]]; }).map(function (x) { return '<div class="rl"><b>' + x[1] + '</b><p>' + esc(r[x[0]]) + '</p></div>'; }).join('') + '</div>';
+    }).join('');
+  }).join('');
+}
+// 「できたこと」を書くときに、関係する目標を選ぶ
+function renderGoodGoals() {
+  var el = $('goodGoals'); if (!el || !good) return;
+  var gs = goalsIn(quarterOf(monthOf(good.date)));
+  el.innerHTML = !gs.length ? '' : '<span class="lbl" style="margin-top:18px">関係する目標（任意）</span><div class="qs">' + gs.map(function (g) { var on = (good.goals || []).indexOf(g.id) >= 0; return '<button class="q gq' + (on ? ' on' : '') + '" data-ggoal="' + esc(g.id) + '" aria-pressed="' + on + '">' + esc(g.title) + '</button>'; }).join('') + '</div>';
+}
+function toggleGoodGoal(id) {
+  var a = good.goals || (good.goals = []), i = a.indexOf(id);
+  if (i < 0) a.push(id); else a.splice(i, 1);
+  saveJSON(GOOD_KEY, good); renderGoodGoals();
 }
 
 /* ============ 入力シート ============ */
@@ -837,11 +1039,18 @@ document.addEventListener('click', function (e) {
   if (ds.mood) { var n = +ds.mood; S.mood = S.mood === n ? null : n; document.querySelectorAll('.md').forEach(function (b) { b.classList.toggle('on', +b.dataset.mood === S.mood); }); return; }
   if (ds.where) { S.where = ds.where; document.querySelectorAll('[data-where]').forEach(function (b) { b.classList.toggle('on', b.dataset.where === S.where); }); return; }
   if (ds.feel) { good.feeling = good.feeling === ds.feel ? '' : ds.feel; saveJSON(GOOD_KEY, good); queueGood(); return renderGood(); }
+  if (ds.review) return openReview(ds.review);
+  if (ds.rvmove) return openReview(isQ(rv.key) ? addQuarter(rv.key, +ds.rvmove) : addMonth(rv.key, +ds.rvmove));
+  if (ds.rate) return setRate(+ds.rate, ds.v);
+  if (ds.gnext) return setNext(+ds.gnext, ds.v);
+  if (ds.ggoal) return toggleGoodGoal(ds.ggoal);
   if (ds.gedit) return editGood(ds.gedit);
   if (ds.gmon) { S.goodMonth = addMonth(S.goodMonth || monthOf(S.todayStr), +ds.gmon); return renderList(); }
   switch (t.id) {
     case 'goodBtn': return openGood();
     case 'goodClose': case 'goodDone': return closeGood();
+    case 'rvClose': return closeReview();
+    case 'rvSave': return saveReview();
     case 'goodSave': return saveGood();
     case 'goodMore': return addGood();
     case 'goodAgain': case 'goodCancel': return startGood();
@@ -870,6 +1079,11 @@ document.addEventListener('change', function (e) {
   }
   var id = e.target.dataset && e.target.dataset.rename;
   if (id) { var name = e.target.value.trim(); if (name) api('shopRename', { id: id, name: name }).then(setShop, fail); }
+});
+document.addEventListener('input', function (e) {
+  var path = e.target.dataset && e.target.dataset.rv; if (!path || !rv) return;
+  var p = path.split('.'), last = p.pop();
+  p.reduce(function (o, k) { return o[k]; }, rv)[last] = e.target.value; keepReview();
 });
 document.addEventListener('input', function (e) {
   var i = e.target.dataset && e.target.dataset.good; if (i == null) return;
@@ -905,6 +1119,7 @@ $('cfgCancel').addEventListener('click', hideSetup);
 
 function boot() {
   if (/[?&]good\b/.test(location.search)) openGood();
+  if (/[?&]review\b/.test(location.search)) openReview(reviewMonth());
   flushGood();
   $('app').classList.add('loading');
   var now = new Date(); S.todayStr = ymd(now);
@@ -912,8 +1127,11 @@ function boot() {
   S.calMonth = monthOf(S.todayStr);
   api('bootstrap', { month: monthOf(S.todayStr) }).then(function (d) {
     S.today = d.today; S.shop = d.shop; S.months[d.month.month] = d.month;
+    setReviewData(d);
     $('app').classList.remove('loading');
     renderAll();
+    if (rv && !rv.a && !rv.plan) openReview(rv.key);
+    renderGoodGoals();
     if (good) getMonth(monthOf(good.date)).then(renderPrev, function () {});
   }).catch(function (e) {
     $('app').classList.remove('loading');
