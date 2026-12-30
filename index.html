@@ -188,7 +188,9 @@ textarea{flex:1;border:0;resize:none;background:transparent;font-size:15px;line-
 .nt-l{border-right:2px solid var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 0;font-size:11px;font-weight:700}
 .nt-l .hd{font-size:22px;line-height:1.2}
 .nt-e{font-size:22px;line-height:1.3}
-.nt ul{margin:0;padding:12px 14px 12px 30px;font-size:14px;font-weight:500;line-height:1.8;word-break:break-word}
+.nt-r{display:flex;align-items:center;gap:10px;padding-right:14px}
+.nt-r+.nt-r{border-top:1px dashed var(--ink)}
+.nt ul{flex:1;min-width:0;margin:0;padding:12px 14px 12px 30px;font-size:14px;font-weight:500;line-height:1.8;word-break:break-word}
 .cd{position:relative}
 .cd-f{position:absolute;top:-5px;right:1px;font-size:14px;line-height:1}
 </style>
@@ -423,6 +425,7 @@ function renderHome() {
   var items = itemsOn(md2, S.selDate);
   $('dayList').innerHTML = items.length ? items.map(entHtml).join('') : '<div class="empty">まだ記録がありません</div>';
   $('addBtn').style.display = $('goodBtn').style.display = S.selDate === S.todayStr ? '' : 'none';
+  $('goodBtn').textContent = goodOn(S.todayStr).length ? 'できたことを追加で書く' : '今日できたこと3つを書く';
 }
 function cntCell(cat, n, unit) {
   return '<button data-gotab="' + cat + '" aria-label="' + CATS[cat].label + 'の一覧を開く" style="background:' + CATS[cat].color + '"><div class="k">' + CATS[cat].label + '</div><div class="v">' + n + '<span class="u">' + unit + '</span></div></button>';
@@ -550,7 +553,7 @@ function quickAdd() {
 }
 
 /* ============ できたこと3つ ============ */
-var good = null; // 入力中の内容 { date, items:[3つ以上], feeling, step:'write'|'praise' }
+var good = null; // 入力中の内容 { id, date, items:[3つ以上], feeling, step:'write'|'praise', edit:直しているとき }
 // 深夜4時までは前の日の分として書く
 function goodDate() { var d = new Date(); if (d.getHours() < 4) d.setDate(d.getDate() - 1); return ymd(d); }
 function goodItems(body) {
@@ -558,25 +561,44 @@ function goodItems(body) {
   while (a.length < 3) a.push('');
   return a;
 }
-function goodSaved(date) {
-  var m = S.months[monthOf(date)];
-  return m && m.logs.filter(function (l) { return l.category === 'good' && l.date === date; })[0];
+// 'g-' を付けて、シートで数値と見なされないようにする
+function newGood(date) { return { id: 'g-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), date: date, items: ['', '', ''], feeling: '', step: 'write' }; }
+// その日の記録（保存済み＋送信待ち）
+function goodOn(date) {
+  var m = S.months[monthOf(date)], q = loadJSON(GOODQ_KEY, {});
+  var list = m ? m.logs.filter(function (l) { return l.category === 'good' && l.date === date; }).map(function (l) { return { id: l.id, body: l.body, feeling: l.feeling }; }) : [];
+  Object.keys(q).forEach(function (id) {
+    if (q[id].date !== date) return;
+    var rec = { id: id, body: q[id].body, feeling: q[id].feeling }, at = list.map(function (x) { return x.id; }).indexOf(id);
+    if (at < 0) list.push(rec); else list[at] = rec;
+  });
+  return list;
 }
+// 書きかけがあれば続きから、なければ新しい1件として開く（前に書いた分は残る）
 function openGood() {
   var date = goodDate();
   good = loadJSON(GOOD_KEY, null);
-  if (!good || good.date !== date) good = { date: date, items: ['', '', ''], feeling: '', step: 'write' };
+  if (!good || good.date !== date || good.step !== 'write') good = newGood(date);
+  if (!good.id) good.id = newGood(date).id;
   $('good').classList.add('on');
-  fillGood();
   renderGood();
 }
-// この端末に書きかけがなければ、保存済みの内容を入れる
-function fillGood() {
-  if (!good || good.items.join('')) return false;
-  var l = goodSaved(good.date); if (!l) return false;
-  good.items = goodItems(l.body); good.feeling = l.feeling || ''; good.step = 'praise';
-  return true;
+function startGood() { good = newGood(goodDate()); saveJSON(GOOD_KEY, good); renderGood(); $('good').scrollTop = 0; }
+function editGood(id) {
+  if (good.step === 'write' && !good.edit && good.items.join('').trim()) return toast('先に「書けた！」を押してね');
+  var r = goodOn(good.date).filter(function (x) { return x.id === id; })[0]; if (!r) return;
+  good = { id: id, date: good.date, items: goodItems(r.body), feeling: r.feeling || '', step: 'write', edit: true };
+  renderGood(); $('good').scrollTop = 0;
 }
+// 入力中のキーボードを閉じないよう、この部分だけ描き直す
+function renderPrev() {
+  var el = $('goodPrev'); if (!el || !good) return;
+  var list = goodOn(good.date).filter(function (r) { return r.id !== good.id; });
+  el.innerHTML = !list.length ? '' : '<span class="lbl" style="margin-top:28px;font-size:14px">この日に書いた分</span><div class="nt">' + list.map(function (r) {
+    return '<div class="nt-r">' + goodUl(r.body) + (r.feeling ? '<span class="nt-e">' + esc(r.feeling) + '</span>' : '') + '<button class="link" data-gedit="' + esc(r.id) + '">直す</button></div>';
+  }).join('') + '</div>';
+}
+function goodUl(body) { return '<ul>' + goodItems(body).filter(Boolean).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'; }
 function closeGood() {
   $('good').classList.remove('on'); good = null;
   history.replaceState(null, '', location.pathname);
@@ -585,18 +607,18 @@ function closeGood() {
 function renderGood() {
   var html = '<div><button class="tbtn" id="goodClose">閉じる</button></div>';
   if (good.step === 'write') {
-    html += '<div class="good-h hd">今日できたこと3つ</div><p class="good-p">' + mdLabel(good.date) + ' ' + DOW[parseYmd(good.date).getDay()] + '　いいことだけ書こう。小さなことでも、昨日と同じでもOK。3つ書けない日があっても大丈夫。もっとある日は、いくつでも。</p>';
+    html += '<div class="good-h hd">' + (good.edit ? '書いたことを直す' : '今日できたこと3つ') + '</div><p class="good-p">' + mdLabel(good.date) + ' ' + DOW[parseYmd(good.date).getDay()] + '　いいことだけ書こう。小さなことでも、昨日と同じでもOK。3つ書けない日があっても大丈夫。もっとある日は、いくつでも。</p>';
     html += '<div class="g3">' + good.items.map(function (v, i) { return '<label><span class="hd">' + (i + 1) + '</span><input data-good="' + i + '" value="' + esc(v) + '" maxlength="200" autocomplete="off" enterkeyhint="' + (i < good.items.length - 1 ? 'next' : 'done') + '" aria-label="できたこと ' + (i + 1) + '" placeholder="' + (['朝ちゃんと起きられた', 'おいしいごはんを食べた', '人にやさしくできた'][i] || 'ほかにもできたこと') + '"></label>'; }).join('') + '</div>';
     html += '<button class="add" id="goodMore" style="margin-top:12px;justify-content:center;font-weight:700;color:var(--ink)">＋ もっと書く</button>';
-    html += '<div class="act" style="margin-top:16px"><button class="go" id="goodSave">書けた！</button></div>';
+    html += '<div class="act" style="margin-top:16px">' + (good.edit ? '<button class="ib" id="goodCancel" style="width:auto;padding:0 16px;font-size:13px;font-weight:700">やめる</button>' : '') + '<button class="go" id="goodSave">書けた！</button></div><div id="goodPrev"></div>';
   } else {
     html += '<div class="praise"><div class="hd">今日もえらい！<br>よくやった！</div><p>明日もステキな1日に<br>なりますように✨</p></div>';
     html += '<span class="lbl" style="margin-top:24px;font-size:14px">本当の気持ちは？</span><div class="fe">' + FEELINGS.map(function (f) { return '<button data-feel="' + f[0] + '" aria-label="' + f[1] + '" aria-pressed="' + (good.feeling === f[0]) + '"' + (good.feeling === f[0] ? ' class="on"' : '') + '>' + f[0] + '</button>'; }).join('') + '</div>';
     html += '<div class="gst" id="goodStatus" role="status"></div>';
-    html += '<div class="act"><button class="ib" id="goodEdit" style="width:auto;padding:0 16px;font-size:13px;font-weight:700">書き直す</button><button class="go" id="goodDone">おわる</button></div>';
+    html += '<div class="act"><button class="ib" id="goodEdit" style="width:auto;padding:0 16px;font-size:13px;font-weight:700">直す</button><button class="ib" id="goodAgain" style="width:auto;padding:0 16px;font-size:13px;font-weight:700">追加で書く</button><button class="go" id="goodDone">おわる</button></div>';
   }
   $('goodIn').innerHTML = html;
-  if (good.step === 'praise') goodStatus();
+  if (good.step === 'praise') goodStatus(); else renderPrev();
 }
 function goodStatus(err) {
   var el = $('goodStatus'); if (!el) return;
@@ -619,21 +641,22 @@ function addGood() {
 // 送信待ちを端末に残し、通信に失敗しても次に開いたときに送り直す
 function queueGood() {
   var q = loadJSON(GOODQ_KEY, {});
-  q[good.date] = { body: good.items.filter(Boolean).map(function (x) { return '・' + x; }).join('\n'), feeling: good.feeling };
+  q[good.id] = { date: good.date, body: good.items.filter(Boolean).map(function (x) { return '・' + x; }).join('\n'), feeling: good.feeling };
   saveJSON(GOODQ_KEY, q);
   flushGood();
 }
 function flushGood() {
   if (flushGood.busy || !cfg) return;
-  var q = loadJSON(GOODQ_KEY, {}), date = Object.keys(q)[0];
-  if (!date) return goodStatus();
-  var sent = q[date];
+  var q = loadJSON(GOODQ_KEY, {}), id = Object.keys(q)[0];
+  if (!id) return goodStatus();
+  // 以前の版の送信待ちは日付がキーで、id を持たない
+  var sent = q[id], date = sent.date || id;
   flushGood.busy = true; goodStatus();
-  api('submitGood', { date: date, body: sent.body, feeling: sent.feeling }).then(function () {
+  api('submitGood', { id: sent.date ? id : '', date: date, body: sent.body, feeling: sent.feeling }).then(function () {
     flushGood.busy = false;
     var now = loadJSON(GOODQ_KEY, {});
-    if (JSON.stringify(now[date]) === JSON.stringify(sent)) { delete now[date]; saveJSON(GOODQ_KEY, now); }
-    getMonth(monthOf(date), true).then(renderAll, function () {});
+    if (JSON.stringify(now[id]) === JSON.stringify(sent)) { delete now[id]; saveJSON(GOODQ_KEY, now); }
+    getMonth(monthOf(date), true).then(function () { renderAll(); renderPrev(); }, function () {});
     flushGood();
   }, function (e) { flushGood.busy = false; console.error(e); goodStatus(true); });
 }
@@ -642,10 +665,15 @@ function goodNote() {
   var key = S.goodMonth || monthOf(S.todayStr), m = S.months[key], p = key.split('-');
   var html = '<div class="nt-m"><button class="rb" data-gmon="-1" aria-label="前の月">‹</button><div class="hd" style="font-size:20px">' + (p[0] === S.todayStr.slice(0, 4) ? '' : p[0] + '年 ') + +p[1] + '月</div><button class="rb" data-gmon="1" aria-label="次の月">›</button></div>';
   if (!m) { getMonth(key).then(renderAll, fail); return html + '<div class="empty">読み込み中…</div>'; }
-  var logs = m.logs.filter(function (l) { return l.category === 'good'; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+  var logs = m.logs.filter(function (l) { return l.category === 'good'; }).sort(function (a, b) { return a.date === b.date ? 0 : a.date < b.date ? 1 : -1; });
   if (!logs.length) return html + '<div class="empty">この月の「できたこと」はまだありません</div>';
-  return html + '<div class="nt">' + logs.map(function (l) {
-    return '<div class="nt-d"><div class="nt-l"><span class="hd">' + +l.date.slice(8) + '</span><span>' + DOW[parseYmd(l.date).getDay()] + '</span>' + (l.feeling ? '<span class="nt-e">' + esc(l.feeling) + '</span>' : '') + '</div><ul>' + goodItems(l.body).filter(Boolean).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
+  // 同じ日の記録は1つの枠にまとめる
+  var days = [];
+  logs.forEach(function (l) { var d = days[days.length - 1]; if (d && d[0].date === l.date) d.push(l); else days.push([l]); });
+  return html + '<div class="nt">' + days.map(function (d) {
+    var l = d[0], one = d.length === 1;
+    return '<div class="nt-d"><div class="nt-l"><span class="hd">' + +l.date.slice(8) + '</span><span>' + DOW[parseYmd(l.date).getDay()] + '</span>' + (one && l.feeling ? '<span class="nt-e">' + esc(l.feeling) + '</span>' : '') + '</div><div>' +
+      d.map(function (r) { return '<div class="nt-r">' + goodUl(r.body) + (!one && r.feeling ? '<span class="nt-e">' + esc(r.feeling) + '</span>' : '') + '</div>'; }).join('') + '</div></div>';
   }).join('') + '</div>';
 }
 
@@ -809,13 +837,15 @@ document.addEventListener('click', function (e) {
   if (ds.mood) { var n = +ds.mood; S.mood = S.mood === n ? null : n; document.querySelectorAll('.md').forEach(function (b) { b.classList.toggle('on', +b.dataset.mood === S.mood); }); return; }
   if (ds.where) { S.where = ds.where; document.querySelectorAll('[data-where]').forEach(function (b) { b.classList.toggle('on', b.dataset.where === S.where); }); return; }
   if (ds.feel) { good.feeling = good.feeling === ds.feel ? '' : ds.feel; saveJSON(GOOD_KEY, good); queueGood(); return renderGood(); }
+  if (ds.gedit) return editGood(ds.gedit);
   if (ds.gmon) { S.goodMonth = addMonth(S.goodMonth || monthOf(S.todayStr), +ds.gmon); return renderList(); }
   switch (t.id) {
     case 'goodBtn': return openGood();
     case 'goodClose': case 'goodDone': return closeGood();
     case 'goodSave': return saveGood();
     case 'goodMore': return addGood();
-    case 'goodEdit': good.step = 'write'; return renderGood();
+    case 'goodAgain': case 'goodCancel': return startGood();
+    case 'goodEdit': return editGood(good.id);
     case 'goodRetry': return flushGood();
     case 'addBtn': return openSheet('diary');
     case 'navPlus': return openSheet();
@@ -884,7 +914,7 @@ function boot() {
     S.today = d.today; S.shop = d.shop; S.months[d.month.month] = d.month;
     $('app').classList.remove('loading');
     renderAll();
-    if (fillGood()) renderGood();
+    if (good) getMonth(monthOf(good.date)).then(renderPrev, function () {});
   }).catch(function (e) {
     $('app').classList.remove('loading');
     fail(e);
