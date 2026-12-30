@@ -208,6 +208,8 @@ textarea{flex:1;border:0;resize:none;background:transparent;font-size:15px;line-
 .gh ol{margin:6px 0 0;padding-left:20px;font-size:14px;font-weight:500;line-height:1.7;word-break:break-word}
 .rl{padding:12px 14px;border-top:1px solid #F0E6C8;font-size:13px;line-height:1.7;word-break:break-word}
 .rl p{margin:2px 0 0;white-space:pre-wrap;font-size:14px}
+.cb{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;font-weight:700;margin:6px 4px 0}
+.cb .link{white-space:nowrap}
 .yc{padding:12px 14px}
 .yc-h{display:flex;justify-content:space-between;align-items:baseline;font-size:15px}
 .yc-h>span{font-size:12px;font-weight:700}
@@ -579,6 +581,7 @@ function renderList() {
   } else if (S.listTab === 'year') {
     html += yearList();
   } else {
+    if (m) html += calBar(m);
     html += scheds.length ? scheds.map(function (s) { return entHtml({ cat: 'sched', id: s.id, time: s.date.slice(5).replace('-', '/') + ' ' + (s.allDay ? '終日' : s.startTime), body: s.title + schedSpan(s) + (s.memo ? '\n' + s.memo : '') }); }).join('') : '<div class="empty">今月これからの予定はありません</div>';
   }
   $('listBody').innerHTML = html;
@@ -790,9 +793,9 @@ function renderReview() {
   if (q) return;
   if (rv.plan) { renderRvGoals(); $('rvPlan').innerHTML = planHtml(); }
   var key = rv.key;
-  getMonth(key).then(function (m) { if (rv && rv.key === key) $('rvMat').innerHTML = materialHtml(m); }, function () { if (rv && rv.key === key) $('rvMat').innerHTML = '<div class="empty">この月の記録を読み込めませんでした。振り返りは書けます。</div>'; });
+  getMonth(key).then(function (m) { if (rv && rv.key === key) { $('rvMat').innerHTML = materialHtml(m); autoCal(m); } }, function () { if (rv && rv.key === key) $('rvMat').innerHTML = '<div class="empty">この月の記録を読み込めませんでした。振り返りは書けます。</div>'; });
 }
-function fold(title, n, body) { return n ? '<details class="fd"><summary>' + title + '<span>' + n + '件</span></summary>' + body + '</details>' : ''; }
+function fold(title, n, body) { return n ? '<details class="fd" data-fold="' + title + '"><summary>' + title + '<span>' + n + '件</span></summary>' + body + '</details>' : ''; }
 function dayUl(list) { return '<ul>' + list.map(function (x) { return '<li><b>' + mdLabel(x[0]) + '</b> ' + esc(x[1]) + '</li>'; }).join('') + '</ul>'; }
 function goodRows(logs) { var out = []; logs.forEach(function (l) { goodItems(l.body).filter(Boolean).forEach(function (x) { out.push([l.date, x]); }); }); return out; }
 // 振り返りの材料（その月の記録）
@@ -806,6 +809,7 @@ function materialHtml(m) {
   var avg = moods.length ? (moods.reduce(function (n, l) { return n + l.mood; }, 0) / moods.length).toFixed(1) : '-';
   var html = '<div class="stats" style="margin-top:12px"><div style="background:var(--gold)"><div class="sk">できたこと</div><div class="hd sv">' + goods.length + '</div></div><div style="background:var(--lime)"><div class="sk">記録した日</div><div class="hd sv">' + Object.keys(recordDays(m)).length + '</div></div><div style="background:var(--sky)"><div class="sk">平均の気分</div><div class="hd sv">' + avg + '</div></div></div>';
   if (Object.keys(feel).length) html += '<div class="card fl">' + FEELINGS.filter(function (f) { return feel[f[0]]; }).map(function (f) { return '<span>' + f[0] + '<b>' + feel[f[0]] + '</b></span>'; }).join('') + '</div>';
+  html += calBar(m);
   html += fold('先月決めた「やりたいこと」', wish.length, '<ul>' + wish.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>');
   var ys = yearLogs(function (l) { return monthOf(l.date) === rv.key; }).map(function (l) { return [l.date, yearText(l)]; });
   html += fold('できたこと', goods.length, dayUl(goods)) + fold('年間の項目', ys.length, dayUl(ys)) + fold('予定', scheds.length, dayUl(scheds)) + fold('日記', by('diary').length, dayUl(pairs(by('diary')))) + fold('検討中のこと', by('think').length, dayUl(pairs(by('think'))));
@@ -900,6 +904,34 @@ function toggleGoodGoal(id) {
   var a = good.goals || (good.goals = []), i = a.indexOf(id);
   if (i < 0) a.push(id); else a.splice(i, 1);
   saveJSON(GOOD_KEY, good); renderGoodGoals();
+}
+
+/* ============ Googleカレンダーの取り込み ============ */
+var calState = {}; // 月ごとの状態：'busy' か エラー文
+function calBar(m) {
+  var st = calState[m.month], n = m.schedules.filter(function (s) { return s.cal; }).length;
+  var text = st === 'busy' ? 'Googleカレンダーを取り込み中…' : st ? '取り込めませんでした：' + st : m.calAt ? 'Googleカレンダー ' + n + '件（' + mdLabel(m.calAt) + ' ' + m.calAt.slice(11) + ' に取り込み）' : 'Googleカレンダーは未取り込みです';
+  return '<div class="cb"><span role="status">' + esc(text) + '</span>' + (st === 'busy' ? '' : '<button class="link" data-calimport="' + m.month + '">今すぐ取り込む</button>') + '</div>';
+}
+function drawCal(key) {
+  if (rv && rv.key === key && $('rvMat') && S.months[key]) {
+    var open = [].map.call(document.querySelectorAll('#rvMat details[open]'), function (d) { return d.dataset.fold; });
+    $('rvMat').innerHTML = materialHtml(S.months[key]);
+    document.querySelectorAll('#rvMat details').forEach(function (d) { d.open = open.indexOf(d.dataset.fold) >= 0; });
+  }
+  if (!rv && !good && !yr) renderAll();
+}
+function importCal(key) {
+  if (calState[key] === 'busy') return;
+  calState[key] = 'busy'; drawCal(key);
+  api('calImport', { month: key }).then(function (d) { calState[key] = ''; S.months[key] = d.month; drawCal(key); },
+    function (e) { console.error(e); calState[key] = String(e.message || e); drawCal(key); });
+}
+// 振り返る月だけ自動で取り込む。月の途中に取り込んだ分は、月が終わってから1回だけ取り込み直す
+function autoCal(m) {
+  if (m.month !== reviewMonth() || calState[m.month] !== undefined) return;
+  var end = addMonth(m.month, 1) + '-01';
+  if (!m.calAt || (m.calAt < end && ymd(new Date()) >= end)) importCal(m.month);
 }
 
 /* ============ 年間の項目 ============ */
@@ -1149,6 +1181,7 @@ document.addEventListener('click', function (e) {
   if (ds.mood) { var n = +ds.mood; S.mood = S.mood === n ? null : n; document.querySelectorAll('.md').forEach(function (b) { b.classList.toggle('on', +b.dataset.mood === S.mood); }); return; }
   if (ds.where) { S.where = ds.where; document.querySelectorAll('[data-where]').forEach(function (b) { b.classList.toggle('on', b.dataset.where === S.where); }); return; }
   if (ds.feel) { good.feeling = good.feeling === ds.feel ? '' : ds.feel; saveJSON(GOOD_KEY, good); queueGood(); return renderGood(); }
+  if (ds.calimport) return importCal(ds.calimport);
   if (ds.ytap) return tapYear(ds.ytap);
   if (ds.yedit) return openYearLog(S.year.logs.filter(function (l) { return l.id === ds.yedit; })[0]);
   if (ds.yadd) return openYearLog({ id: newId('y-'), date: S.todayStr, itemId: ds.yadd, memo: '' });
