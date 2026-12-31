@@ -970,7 +970,7 @@ function renderLogEdit() {
     (led.category === 'diary' ? '<span class="lbl">タグ</span>' + pick('tag', [['', 'なし'], ['気づき', '気づき'], ['体調', '体調'], ['今後', '今後']]) : '') +
     '<label class="lbl" for="ledBody">内容</label><div class="box"><textarea id="ledBody" style="min-height:160px">' + esc(led.body) + '</textarea></div>' +
     (led.img ? '<p class="good-p">添付の写真はそのまま残ります。</p>' : '') +
-    '<div class="gst" id="ledStatus" role="status"></div><div class="act" style="margin-top:4px"><button class="go" id="ledSave">保存する</button></div>';
+    '<div class="gst" id="ledStatus" role="status"></div><div class="act" style="margin-top:4px"><button class="ib" id="ledDel" style="width:auto;padding:0 16px;font-size:13px;font-weight:700">削除</button><button class="go" id="ledSave">保存する</button></div>';
 }
 function saveLogEdit() {
   var me = led;
@@ -986,6 +986,21 @@ function saveLogEdit() {
   }, function (e) {
     console.error(e); $('logEdIn').classList.remove('loading');
     if (led === me) $('ledStatus').textContent = '保存できませんでした。内容は残っています。もう一度「保存する」を押してください。';
+  });
+}
+
+function deleteLogEdit() {
+  var me = led;
+  if (!confirm('この記録を削除しますか？元に戻せません。' + (me.img ? '（写真はGoogleドライブに残ります）' : ''))) return;
+  $('logEdIn').classList.add('loading'); $('ledStatus').textContent = '削除中…';
+  api('deleteLog', { id: me.id }).then(function () {
+    $('logEdIn').classList.remove('loading');
+    Object.keys(S.months).forEach(function (k) { S.months[k].logs = S.months[k].logs.filter(function (x) { return x.id !== me.id; }); });
+    if (led === me) closeLogEdit(true);
+    renderAll(); toast('削除しました');
+  }, function (e) {
+    console.error(e); $('logEdIn').classList.remove('loading');
+    if (led === me) $('ledStatus').textContent = '削除できませんでした。もう一度「削除」を押してください。';
   });
 }
 
@@ -1365,6 +1380,7 @@ document.addEventListener('click', function (e) {
     case 'goodBtn': return openGood();
     case 'goodClose': case 'goodDone': return closeGood();
     case 'ledClose': return closeLogEdit();
+    case 'ledDel': return deleteLogEdit();
     case 'ledSave': return saveLogEdit();
     case 'mmOpen': return openMemo();
     case 'mmClose': return closeMemo();
