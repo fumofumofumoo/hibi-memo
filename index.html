@@ -322,6 +322,9 @@ textarea{flex:1;border:0;resize:none;background:transparent;font-size:15px;line-
 <!-- 年間の項目 -->
 <section class="good" id="year" role="dialog" aria-modal="true" aria-label="年間の項目"><div class="good-in" id="yearIn"></div></section>
 
+<!-- 登録済みの記録の編集 -->
+<section class="good" id="logEd" role="dialog" aria-modal="true" aria-label="記録の編集"><div class="good-in" id="logEdIn"></div></section>
+
 <!-- メモの取り込み -->
 <section class="good" id="memo" role="dialog" aria-modal="true" aria-label="メモを取り込む"><div class="good-in" id="memoIn"></div></section>
 <input type="file" id="mmFiles" accept="image/*" multiple hidden>
@@ -395,7 +398,7 @@ function getMonth(key, force) {
 function itemsOn(m, date) {
   var out = [];
   if (!m) return out;
-  m.logs.forEach(function (l) { if (l.date === date) out.push({ cat: CATS[l.category] ? l.category : 'diary', feeling: l.feeling, time: l.time, body: l.body, url: l.url, img: l.imageUrl }); });
+  m.logs.forEach(function (l) { if (l.date === date) out.push({ cat: CATS[l.category] ? l.category : 'diary', id: l.id, feeling: l.feeling, time: l.time, body: l.body, url: l.url, img: l.imageUrl }); });
   m.schedules.forEach(function (s) { if (schedOn(s, date)) out.push({ cat: 'sched', id: s.id, time: s.allDay ? '終日' : s.startTime, sort: s.allDay ? '' : s.startTime, body: s.title + schedSpan(s) + (s.memo ? '\n' + s.memo : '') }); });
   yearLogs(function (l) { return l.date === date; }).forEach(function (l) { out.push({ cat: 'year', time: '', body: yearText(l) }); });
   m.shopAdds.forEach(function (h) {
@@ -488,6 +491,7 @@ function entHtml(i) {
   else if (i.img) right = '<a href="' + esc(i.img) + '" target="_blank" rel="noopener" aria-label="添付画像"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#141416" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg></a>';
   if (i.feeling) right += '<span style="font-size:26px;line-height:1">' + esc(i.feeling) + '</span>';
   if (i.cat === 'sched' && i.id) right += '<button class="x" data-sdel="' + esc(i.id) + '" aria-label="予定を削除"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#141416" stroke-width="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+  if ((i.cat === 'diary' || i.cat === 'think') && i.id) right += '<button class="link" data-ledit="' + esc(i.id) + '">編集</button>';
   var body = linkify(i.body) + (i.url ? '<br><a href="' + esc(i.url) + '" target="_blank" rel="noopener">' + esc(i.url) + '</a>' : '');
   return '<div class="ent" style="background:' + CATS[i.cat].color + '"><div class="ent-main"><div class="ent-top"><span>' + CATS[i.cat].label + '</span><span>' + esc(i.time) + '</span></div><div class="ent-body"' + (i.done ? ' style="text-decoration:line-through"' : '') + '>' + body + '</div></div>' + right + '</div>';
 }
@@ -546,8 +550,9 @@ function renderCalendar() {
 /* ============ リスト ============ */
 function renderList() {
   var m = S.months[monthOf(S.todayStr)];
-  var thinks = m ? m.logs.filter(function (l) { return l.category === 'think'; }).slice().reverse() : [];
-  var diaries = m ? m.logs.filter(function (l) { return l.category === 'diary'; }).slice().reverse() : [];
+  // 取り込みや編集で日付が前後するので、日付順に並べてから新しい順にする
+  var logs = m ? m.logs.slice().sort(function (a, b) { var x = a.date + a.time, y = b.date + b.time; return x < y ? -1 : x > y ? 1 : 0; }).reverse() : [];
+  var thinks = logs.filter(function (l) { return l.category === 'think'; }), diaries = logs.filter(function (l) { return l.category === 'diary'; });
   var scheds = m ? m.schedules.filter(function (s) { return schedEnd(s) >= S.todayStr; }).sort(function (a, b) { return (a.date + a.startTime) < (b.date + b.startTime) ? -1 : 1; }) : [];
   var nShop = S.shop.filter(function (x) { return !x.done; }).length;
   var tabs = [['shop', '買い物 ' + nShop], ['diary', '日記 ' + diaries.length], ['think', '検討 ' + thinks.length], ['sched', '予定 ' + scheds.length], ['good', 'できたこと'], ['review', '振り返り'], ['year', '年間']];
@@ -577,9 +582,9 @@ function renderList() {
     html += '<div class="pills sub">' + DTAGS.map(function (t) { return '<button class="pill' + (S.diaryTag === t[0] ? ' on' : '') + '" data-dtag="' + t[0] + '">' + t[1] + ' ' + cntOf(t[0]) + '</button>'; }).join('') + '<button class="pill" data-dsort="1">' + (S.diaryOld ? '古い順' : '新しい順') + '</button></div>';
     var shown = diaries.filter(function (l) { return S.diaryTag === 'all' || tagOf(l.body) === S.diaryTag; });
     if (S.diaryOld) shown = shown.slice().reverse();
-    html += shown.length ? shown.map(function (l) { return entHtml({ cat: 'diary', time: l.date.slice(5).replace('-', '/') + ' ' + l.time, body: l.body, url: l.url, img: l.imageUrl }); }).join('') : '<div class="empty">' + (diaries.length ? 'このタグの日記はありません' : '今月の日記はまだありません') + '</div>';
+    html += shown.length ? shown.map(function (l) { return entHtml({ cat: 'diary', id: l.id, time: l.date.slice(5).replace('-', '/') + ' ' + l.time, body: l.body, url: l.url, img: l.imageUrl }); }).join('') : '<div class="empty">' + (diaries.length ? 'このタグの日記はありません' : '今月の日記はまだありません') + '</div>';
   } else if (S.listTab === 'think') {
-    html += thinks.length ? thinks.map(function (l) { return entHtml({ cat: 'think', time: l.date.slice(5).replace('-', '/') + ' ' + l.time, body: l.body, url: l.url, img: l.imageUrl }); }).join('') : '<div class="empty">今月の検討はまだありません</div>';
+    html += thinks.length ? thinks.map(function (l) { return entHtml({ cat: 'think', id: l.id, time: l.date.slice(5).replace('-', '/') + ' ' + l.time, body: l.body, url: l.url, img: l.imageUrl }); }).join('') : '<div class="empty">今月の検討はまだありません</div>';
   } else if (S.listTab === 'good') {
     html += goodNote();
   } else if (S.listTab === 'review') {
@@ -941,6 +946,49 @@ function autoCal(m) {
   if (!m.calAt || (m.calAt < end && ymd(new Date()) >= end)) importCal(m.month);
 }
 
+/* ============ 登録済みの日記・検討の編集 ============ */
+var led = null; // { id, from:もとの日付, date, category, tag, body, img }
+function openLogEdit(id) {
+  var l = null;
+  Object.keys(S.months).forEach(function (k) { S.months[k].logs.forEach(function (x) { if (x.id === id) l = x; }); });
+  if (!l) return toast('記録が見つかりません。開き直してください');
+  var body = String(l.body), t = /^【(気づき|体調|今後|明日)】/.exec(body), diary = l.category !== 'think';
+  led = { id: id, from: l.date, date: l.date, category: diary ? 'diary' : 'think', tag: diary && t ? (t[1] === '明日' ? '今後' : t[1]) : '', body: diary && t ? body.slice(t[0].length) : body, img: l.imageUrl };
+  led.first = JSON.stringify(led);
+  renderLogEdit(); $('logEd').classList.add('on'); $('logEd').scrollTop = 0;
+}
+function closeLogEdit(force) {
+  var first = led.first, now = Object.assign({}, led); delete now.first;
+  if (!force && JSON.stringify(now) !== first && !confirm('変更を保存していません。閉じますか？')) return;
+  $('logEd').classList.remove('on'); led = null;
+}
+function renderLogEdit() {
+  var pick = function (key, list) { return '<div class="qs">' + list.map(function (c) { return '<button class="q' + (led[key] === c[0] ? ' on' : '') + '" data-lpick="' + key + '" data-v="' + c[0] + '" aria-pressed="' + (led[key] === c[0]) + '">' + c[1] + '</button>'; }).join('') + '</div>'; };
+  $('logEdIn').innerHTML = '<div><button class="tbtn" id="ledClose">閉じる</button></div><div class="good-h hd">記録の編集</div>' +
+    '<label class="lbl" for="ledDate">日付</label><input class="fld" type="date" id="ledDate" value="' + esc(led.date) + '">' +
+    '<span class="lbl">種類</span>' + pick('category', [['diary', '日記'], ['think', '検討']]) +
+    (led.category === 'diary' ? '<span class="lbl">タグ</span>' + pick('tag', [['', 'なし'], ['気づき', '気づき'], ['体調', '体調'], ['今後', '今後']]) : '') +
+    '<label class="lbl" for="ledBody">内容</label><div class="box"><textarea id="ledBody" style="min-height:160px">' + esc(led.body) + '</textarea></div>' +
+    (led.img ? '<p class="good-p">添付の写真はそのまま残ります。</p>' : '') +
+    '<div class="gst" id="ledStatus" role="status"></div><div class="act" style="margin-top:4px"><button class="go" id="ledSave">保存する</button></div>';
+}
+function saveLogEdit() {
+  var me = led;
+  if (!me.date) return toast('日付を入力してください');
+  if (!me.body.trim()) return toast('内容を入力してください');
+  $('logEdIn').classList.add('loading'); $('ledStatus').textContent = '保存中…';
+  api('updateLog', { id: me.id, date: me.date, category: me.category, body: (me.category === 'diary' && me.tag ? '【' + me.tag + '】' : '') + me.body.trim() }).then(function () {
+    $('logEdIn').classList.remove('loading');
+    if (led === me) closeLogEdit(true);
+    toast(me.date !== me.from ? mdLabel(me.date) + ' の記録として保存しました' : '保存しました');
+    var ms = {}; ms[monthOf(me.from)] = ms[monthOf(me.date)] = 1;
+    return Promise.all(Object.keys(ms).filter(function (k) { return S.months[k]; }).map(function (k) { return getMonth(k, true); })).then(renderAll, function (e) { console.error(e); toast('保存しました。表示の更新は、開き直すと反映されます'); });
+  }, function (e) {
+    console.error(e); $('logEdIn').classList.remove('loading');
+    if (led === me) $('ledStatus').textContent = '保存できませんでした。内容は残っています。もう一度「保存する」を押してください。';
+  });
+}
+
 /* ============ メモの取り込み ============ */
 var mm = null; // { text, date:日付のないメモに付ける日付, items:[{ id, date, auto, category, body, photo, imageUrl, dup }] }
 // 行の先頭の日付を読む。年がなければ、今日以前でいちばん近い年にする
@@ -1298,6 +1346,8 @@ document.addEventListener('click', function (e) {
   if (ds.feel) { good.feeling = good.feeling === ds.feel ? '' : ds.feel; saveJSON(GOOD_KEY, good); queueGood(); return renderGood(); }
   if (ds.mcat) { mm.items[+ds.mcat].category = ds.v; keepMemo(); t.parentNode.querySelectorAll('.q').forEach(function (b) { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t); }); return; }
   if (ds.mdel) { mm.items.splice(+ds.mdel, 1); keepMemo(); return renderMemo(); }
+  if (ds.ledit) return openLogEdit(ds.ledit);
+  if (ds.lpick) { led[ds.lpick] = ds.v; return renderLogEdit(); }
   if (ds.calimport) return importCal(ds.calimport);
   if (ds.ytap) return tapYear(ds.ytap);
   if (ds.yedit) return openYearLog(S.year.logs.filter(function (l) { return l.id === ds.yedit; })[0]);
@@ -1314,6 +1364,8 @@ document.addEventListener('click', function (e) {
   switch (t.id) {
     case 'goodBtn': return openGood();
     case 'goodClose': case 'goodDone': return closeGood();
+    case 'ledClose': return closeLogEdit();
+    case 'ledSave': return saveLogEdit();
     case 'mmOpen': return openMemo();
     case 'mmClose': return closeMemo();
     case 'mmSplit': return splitNow();
@@ -1358,6 +1410,8 @@ document.addEventListener('change', function (e) {
   if (id) { var name = e.target.value.trim(); if (name) api('shopRename', { id: id, name: name }).then(setShop, fail); }
 });
 document.addEventListener('input', function (e) {
+  if (e.target.id === 'ledBody') { led.body = e.target.value; return; }
+  if (e.target.id === 'ledDate') { led.date = e.target.value; return; }
   if (e.target.id === 'mmText') { mm.text = e.target.value; return keepMemo(); }
   if (e.target.dataset && e.target.dataset.mbody) { mm.items[+e.target.dataset.mbody].body = e.target.value; return keepMemo(); }
   if (e.target.dataset && e.target.dataset.yname) { yr.items[+e.target.dataset.yname].name = e.target.value; return; }
