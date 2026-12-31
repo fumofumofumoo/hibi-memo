@@ -210,6 +210,7 @@ textarea{flex:1;border:0;resize:none;background:transparent;font-size:15px;line-
 .rl p{margin:2px 0 0;white-space:pre-wrap;font-size:14px}
 .cb{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;font-weight:700;margin:6px 4px 0}
 .cb .link{white-space:nowrap}
+.mdup{background:var(--coral);border-radius:10px;padding:8px 10px;font-size:12px;font-weight:700;margin-bottom:8px}
 .yc{padding:12px 14px}
 .yc-h{display:flex;justify-content:space-between;align-items:baseline;font-size:15px}
 .yc-h>span{font-size:12px;font-weight:700}
@@ -321,12 +322,16 @@ textarea{flex:1;border:0;resize:none;background:transparent;font-size:15px;line-
 <!-- 年間の項目 -->
 <section class="good" id="year" role="dialog" aria-modal="true" aria-label="年間の項目"><div class="good-in" id="yearIn"></div></section>
 
+<!-- メモの取り込み -->
+<section class="good" id="memo" role="dialog" aria-modal="true" aria-label="メモを取り込む"><div class="good-in" id="memoIn"></div></section>
+<input type="file" id="mmFiles" accept="image/*" multiple hidden>
+
 <div class="toast" id="toast" role="status"></div>
 
 <script>
 'use strict';
 /* ============ 設定 ============ */
-var CFG_KEY = 'hibimemo.cfg', DRAFT_KEY = 'hibimemo.draft', GOOD_KEY = 'hibimemo.good', GOODQ_KEY = 'hibimemo.goodq', REVIEW_KEY = 'hibimemo.review', GOALS_KEY = 'hibimemo.goals';
+var CFG_KEY = 'hibimemo.cfg', DRAFT_KEY = 'hibimemo.draft', GOOD_KEY = 'hibimemo.good', GOODQ_KEY = 'hibimemo.goodq', REVIEW_KEY = 'hibimemo.review', GOALS_KEY = 'hibimemo.goals', MEMO_KEY = 'hibimemo.memo';
 var CATS = {
   diary: { label: '日記',   color: 'var(--sky)'   },
   shop:  { label: '買い物', color: 'var(--lime)'  },
@@ -564,6 +569,7 @@ function renderList() {
     }
     if (!S.shop.length) html += '<div class="empty">買うものはありません</div>';
   } else if (S.listTab === 'diary') {
+    html += '<button class="add" id="mmOpen">iPhoneのメモ・紙のメモを取り込む</button>';
     var DTAGS = [['all', 'すべて'], ['気づき', '気づき'], ['体調', '体調'], ['今後', '今後'], ['none', 'タグなし']];
     // 旧タグ【明日】で保存済みの日記も「今後」として扱う
     var tagOf = function (b) { var mt = /^【(気づき|体調|今後|明日)】/.exec(b || ''); return mt ? (mt[1] === '明日' ? '今後' : mt[1]) : 'none'; };
@@ -796,12 +802,13 @@ function renderReview() {
   getMonth(key).then(function (m) { if (rv && rv.key === key) { $('rvMat').innerHTML = materialHtml(m); autoCal(m); } }, function () { if (rv && rv.key === key) $('rvMat').innerHTML = '<div class="empty">この月の記録を読み込めませんでした。振り返りは書けます。</div>'; });
 }
 function fold(title, n, body) { return n ? '<details class="fd" data-fold="' + title + '"><summary>' + title + '<span>' + n + '件</span></summary>' + body + '</details>' : ''; }
-function dayUl(list) { return '<ul>' + list.map(function (x) { return '<li><b>' + mdLabel(x[0]) + '</b> ' + esc(x[1]) + '</li>'; }).join('') + '</ul>'; }
+function dayUl(list) { return '<ul>' + list.map(function (x) { return '<li><b>' + mdLabel(x[0]) + '</b> ' + esc(x[1]) + (x[2] ? ' <a href="' + esc(x[2]) + '" target="_blank" rel="noopener" style="color:inherit">写真</a>' : '') + '</li>'; }).join('') + '</ul>'; }
 function goodRows(logs) { var out = []; logs.forEach(function (l) { goodItems(l.body).filter(Boolean).forEach(function (x) { out.push([l.date, x]); }); }); return out; }
 // 振り返りの材料（その月の記録）
 function materialHtml(m) {
-  var by = function (c) { return m.logs.filter(function (l) { return l.category === c; }); };
-  var pairs = function (a) { return a.map(function (l) { return [l.date, l.body]; }); };
+  var logs = m.logs.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  var by = function (c) { return logs.filter(function (l) { return l.category === c; }); };
+  var pairs = function (a) { return a.map(function (l) { return [l.date, l.body, l.imageUrl]; }); };
   var goods = goodRows(by('good')), moods = m.logs.filter(function (l) { return l.mood; }), feel = {};
   by('good').forEach(function (l) { if (l.feeling) feel[l.feeling] = (feel[l.feeling] || 0) + 1; });
   var scheds = m.schedules.slice().sort(function (a, b) { return a.date + a.startTime < b.date + b.startTime ? -1 : 1; }).map(function (s) { return [s.date, s.title + schedSpan(s)]; });
@@ -919,7 +926,7 @@ function drawCal(key) {
     $('rvMat').innerHTML = materialHtml(S.months[key]);
     document.querySelectorAll('#rvMat details').forEach(function (d) { d.open = open.indexOf(d.dataset.fold) >= 0; });
   }
-  if (!rv && !good && !yr) renderAll();
+  if (!rv && !good && !yr && !mm) renderAll();
 }
 function importCal(key) {
   if (calState[key] === 'busy') return;
@@ -932,6 +939,114 @@ function autoCal(m) {
   if (m.month !== reviewMonth() || calState[m.month] !== undefined) return;
   var end = addMonth(m.month, 1) + '-01';
   if (!m.calAt || (m.calAt < end && ymd(new Date()) >= end)) importCal(m.month);
+}
+
+/* ============ メモの取り込み ============ */
+var mm = null; // { text, date:日付のないメモに付ける日付, items:[{ id, date, auto, category, body, photo, imageUrl, dup }] }
+// 行の先頭の日付を読む。年がなければ、今日以前でいちばん近い年にする
+function memoDate(line) {
+  var r = /^\s*(?:(\d{4})\s*[年\/.\-]\s*)?(\d{1,2})\s*([月\/.\-])\s*(\d{1,2})(?!\d)/.exec(line);
+  if (!r || (/[.-]/.test(r[3]) && !r[1])) return null;
+  var now = new Date(), y = r[1] ? +r[1] : now.getFullYear(), d = new Date(y, +r[2] - 1, +r[4]);
+  if (d.getMonth() !== +r[2] - 1 || d.getDate() !== +r[4]) return null;
+  if (!r[1] && d > now) d = new Date(y - 1, +r[2] - 1, +r[4]);
+  var rest = line.slice(r[0].length);
+  if (r[3] === '月') rest = rest.replace(/^\s*日/, '');
+  // 曜日と区切りの記号は取り除く（「日記」の「日」などは残す）
+  rest = rest.replace(/^\s*(?:[（(][月火水木金土日](?:曜日?)?[）)]|[月火水木金土日]曜日?|[月火水木金土日](?=\s|$))/, '').replace(/^[\s:：、]+/, '');
+  return { date: ymd(d), rest: rest };
+}
+// 空行か、日付で始まる行で区切る。日付だけの行は、次の日付までのメモ全部に効く
+function splitMemo(text) {
+  var out = [], cur = null, head = '';
+  var flush = function () { if (cur && cur.body.trim()) out.push({ date: cur.date, body: cur.body.trim() }); cur = null; };
+  text.replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
+    if (!line.trim()) return flush();
+    var d = memoDate(line);
+    if (d) { flush(); if (!d.rest.trim()) { head = d.date; return; } head = ''; cur = { date: d.date, body: d.rest }; return; }
+    if (cur) cur.body += '\n' + line; else cur = { date: head, body: line };
+  });
+  flush();
+  return out;
+}
+function openMemo() {
+  mm = loadJSON(MEMO_KEY, null) || { text: '', date: ymd(new Date()), items: [] };
+  renderMemo(); $('memo').classList.add('on'); $('memo').scrollTop = 0;
+}
+function closeMemo() {
+  if (mm.items.some(function (x) { return x.photo; }) && !confirm('写真はまだ保存されていません。閉じると、写真は選び直しになります。閉じますか？')) return;
+  $('memo').classList.remove('on'); mm = null; renderAll();
+}
+// 文章だけ端末に残す（写真は大きいので残さない）
+function keepMemo() { saveJSON(MEMO_KEY, { text: mm.text, date: mm.date, items: mm.items.filter(function (x) { return !x.photo; }) }); }
+function renderMemo() {
+  var n = mm.items.length, dated = mm.items.filter(function (x) { return x.auto; }).length;
+  $('memoIn').innerHTML = '<div><button class="tbtn" id="mmClose">閉じる</button></div><div class="good-h hd">メモを取り込む</div>' +
+    '<span class="lbl">iPhoneのメモを貼り付け</span><div class="box"><textarea id="mmText" aria-label="メモの文章" placeholder="コピーしたメモをここに貼り付けます。&#10;空行ごとに1件に分かれます。&#10;「12/5」のように日付で始まる行は、その日の記録になります。">' + esc(mm.text) + '</textarea></div>' +
+    '<button class="add" id="mmSplit" style="margin-top:8px;justify-content:center;font-weight:700;color:var(--ink)">1件ずつに分ける</button>' +
+    '<span class="lbl" style="margin-top:18px">紙のメモ</span><button class="add" id="mmPhoto" style="justify-content:center;font-weight:700;color:var(--ink)">写真を選ぶ（複数可）</button>' +
+    (n ? '<div class="hd" style="font-size:18px;margin:26px 2px 0">取り込む内容 ' + n + '件</div>' + (dated ? '<label class="lbl" for="mmDate">日付のないメモ ' + dated + '件に付ける日付</label><input class="fld" type="date" id="mmDate" value="' + esc(mm.date) + '">' : '') : '') +
+    mm.items.map(function (x, i) {
+      return '<div class="card gc">' + (x.dup ? '<div class="mdup">同じ日付・同じ文章が保存済みです。もう一度保存すると、重ねて保存します。</div>' : '') +
+        (x.photo ? '<img src="' + x.photo + '" alt="紙のメモの写真" style="width:100%;max-height:220px;object-fit:contain;display:block;margin-bottom:8px">' : '') +
+        '<input class="fld" type="date" data-mdate="' + i + '" value="' + esc(x.date) + '" aria-label="日付"><textarea class="fld" data-mbody="' + i + '" aria-label="内容" style="min-height:72px;margin-top:8px;display:block"' + (x.photo ? ' placeholder="一言（任意）"' : '') + '>' + esc(x.body) + '</textarea>' +
+        '<div class="r2" style="margin-top:8px"><div class="qs" style="flex:1">' + [['diary', '日記'], ['think', '検討']].map(function (c) { return '<button class="q' + (x.category === c[0] ? ' on' : '') + '" data-mcat="' + i + '" data-v="' + c[0] + '" aria-pressed="' + (x.category === c[0]) + '">' + c[1] + '</button>'; }).join('') + '</div><button class="link" data-mdel="' + i + '">外す</button></div></div>';
+    }).join('') +
+    (n ? '<div class="gst" id="mmStatus" role="status"></div><div class="act" style="margin-top:4px"><button class="go" id="mmSave">' + n + '件を保存する</button></div>' : '');
+}
+function addMemos(list) {
+  list.forEach(function (x) { mm.items.push(Object.assign({ id: newId('m-'), auto: !x.date, category: 'diary', body: '', imageUrl: '' }, x, { date: x.date || mm.date })); });
+  keepMemo(); renderMemo();
+}
+function splitNow() {
+  var list = splitMemo(mm.text);
+  if (!list.length) return toast('メモを貼り付けてください');
+  mm.text = ''; addMemos(list); toast(list.length + '件に分けました');
+}
+// 長辺1600pxに縮小する
+function shrink(file) {
+  return new Promise(function (ok, ng) {
+    var img = new Image(), url = URL.createObjectURL(file);
+    img.onload = function () {
+      var r = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * r); cv.height = Math.round(img.height * r);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      ok(cv.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); ng(new Error('読み込めない写真です')); };
+    img.src = url;
+  });
+}
+function addPhotos(files) {
+  var bad = 0, out = [];
+  [].slice.call(files).reduce(function (p, f) { return p.then(function () { return shrink(f).then(function (d) { out.push({ photo: d }); }, function () { bad++; }); }); }, Promise.resolve()).then(function () {
+    if (mm && out.length) addMemos(out);
+    if (bad) toast(bad + '枚は読み込めませんでした');
+  });
+}
+function saveMemo() {
+  var me = mm, items = mm.items.slice(), done = 0, photos = items.filter(function (x) { return x.photo && !x.imageUrl; });
+  if (items.some(function (x) { return !x.date; })) return toast('日付が空のメモがあります');
+  if (items.some(function (x) { return !x.photo && !x.body.trim(); })) return toast('内容が空のメモがあります');
+  $('memoIn').classList.add('loading');
+  var say = function (t) { if (mm === me && $('mmStatus')) $('mmStatus').textContent = t; };
+  // 写真を1枚ずつ送り、終わったら全部まとめて記録する。途中で失敗しても、送り終えた写真は送り直さない
+  photos.reduce(function (p, x) {
+    return p.then(function () {
+      say('写真を保存中… ' + (++done) + '/' + photos.length);
+      return api('uploadImage', { base64: x.photo.split(',')[1], fileName: 'memo_' + x.date + '_' + done + '.jpg', mimeType: 'image/jpeg' }).then(function (r) { x.imageUrl = r.url; });
+    });
+  }, Promise.resolve()).then(function () {
+    say('保存中…');
+    return api('importMemos', { items: items.map(function (x) { return { id: x.id, date: x.date, category: x.category, body: x.body.trim() || '紙のメモ', imageUrl: x.imageUrl, force: !!x.dup }; }) });
+  }).then(function (d) {
+    me.items = items.filter(function (x) { return d.dups.indexOf(x.id) >= 0; }); me.items.forEach(function (x) { x.dup = true; });
+    $('memoIn').classList.remove('loading');
+    if (mm === me) { keepMemo(); if (me.items.length || me.text.trim()) { renderMemo(); $('memo').scrollTop = 0; } else closeMemo(); }
+    toast(d.saved + '件を保存しました' + (d.dups.length ? '（重複 ' + d.dups.length + '件）' : ''));
+    var ms = {}; items.forEach(function (x) { ms[monthOf(x.date)] = 1; });
+    Promise.all(Object.keys(ms).filter(function (k) { return S.months[k]; }).map(function (k) { return getMonth(k, true); })).then(renderAll, function () {});
+  }).catch(function (e) { console.error(e); $('memoIn').classList.remove('loading'); say('保存できませんでした。内容は残っています。もう一度「保存する」を押してください。'); });
 }
 
 /* ============ 年間の項目 ============ */
@@ -1181,6 +1296,8 @@ document.addEventListener('click', function (e) {
   if (ds.mood) { var n = +ds.mood; S.mood = S.mood === n ? null : n; document.querySelectorAll('.md').forEach(function (b) { b.classList.toggle('on', +b.dataset.mood === S.mood); }); return; }
   if (ds.where) { S.where = ds.where; document.querySelectorAll('[data-where]').forEach(function (b) { b.classList.toggle('on', b.dataset.where === S.where); }); return; }
   if (ds.feel) { good.feeling = good.feeling === ds.feel ? '' : ds.feel; saveJSON(GOOD_KEY, good); queueGood(); return renderGood(); }
+  if (ds.mcat) { mm.items[+ds.mcat].category = ds.v; keepMemo(); t.parentNode.querySelectorAll('.q').forEach(function (b) { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t); }); return; }
+  if (ds.mdel) { mm.items.splice(+ds.mdel, 1); keepMemo(); return renderMemo(); }
   if (ds.calimport) return importCal(ds.calimport);
   if (ds.ytap) return tapYear(ds.ytap);
   if (ds.yedit) return openYearLog(S.year.logs.filter(function (l) { return l.id === ds.yedit; })[0]);
@@ -1197,6 +1314,11 @@ document.addEventListener('click', function (e) {
   switch (t.id) {
     case 'goodBtn': return openGood();
     case 'goodClose': case 'goodDone': return closeGood();
+    case 'mmOpen': return openMemo();
+    case 'mmClose': return closeMemo();
+    case 'mmSplit': return splitNow();
+    case 'mmPhoto': return $('mmFiles').click();
+    case 'mmSave': return saveMemo();
     case 'yrClose': return closeYear();
     case 'yrSave': return saveYear();
     case 'yrDel': return delYearLog(yr.log);
@@ -1221,6 +1343,9 @@ document.addEventListener('click', function (e) {
   }
 });
 document.addEventListener('change', function (e) {
+  if (e.target.id === 'mmFiles') { addPhotos([].slice.call(e.target.files)); e.target.value = ''; return; }
+  if (e.target.id === 'mmDate' && e.target.value) { mm.date = e.target.value; mm.items.forEach(function (x) { if (x.auto) x.date = mm.date; }); keepMemo(); return renderMemo(); }
+  if (e.target.dataset && e.target.dataset.mdate) { var mi = mm.items[+e.target.dataset.mdate]; mi.date = e.target.value; mi.auto = false; keepMemo(); return; }
   // 開始日を終了日より後にしたら、終了日も合わせる
   if (e.target.id === 'fDate' && $('fEndDate') && $('fEndDate').value < e.target.value) $('fEndDate').value = e.target.value;
   if (e.target.id === 'fStart' && /^\d{1,2}:\d{2}$/.test(e.target.value)) {
@@ -1233,6 +1358,8 @@ document.addEventListener('change', function (e) {
   if (id) { var name = e.target.value.trim(); if (name) api('shopRename', { id: id, name: name }).then(setShop, fail); }
 });
 document.addEventListener('input', function (e) {
+  if (e.target.id === 'mmText') { mm.text = e.target.value; return keepMemo(); }
+  if (e.target.dataset && e.target.dataset.mbody) { mm.items[+e.target.dataset.mbody].body = e.target.value; return keepMemo(); }
   if (e.target.dataset && e.target.dataset.yname) { yr.items[+e.target.dataset.yname].name = e.target.value; return; }
   var path = e.target.dataset && e.target.dataset.rv; if (!path || !rv) return;
   var p = path.split('.'), last = p.pop();
